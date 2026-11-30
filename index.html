@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>个股分析报告 · HTML版</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#0e1117; color:#d5dbe5; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; font-variant-numeric:tabular-nums; }
+  .mono { font-family:"SF Mono",Consolas,Menlo,monospace; font-variant-numeric:tabular-nums; }
+  .up { color:#ef5350; } .down { color:#26a69a; } .flat { color:#9aa4b2; }
+  header { padding:14px 16px; border-bottom:1px solid #1e2530; display:flex; gap:10px; align-items:center; flex-wrap:wrap; position:sticky; top:0; background:#0e1117; z-index:10; }
+  header h1 { font-size:16px; font-weight:600; color:#e8ecf3; white-space:nowrap; }
+  .search-box { position:relative; flex:1; min-width:220px; max-width:460px; }
+  .search-box input { width:100%; padding:9px 12px; border-radius:8px; border:1px solid #2a3340; background:#161b24; color:#e8ecf3; font-size:14px; outline:none; }
+  .search-box input:focus { border-color:#3d6fe0; }
+  .dropdown { position:absolute; top:44px; left:0; right:0; background:#161b24; border:1px solid #2a3340; border-radius:8px; max-height:320px; overflow-y:auto; z-index:20; display:none; }
+  .dropdown div { padding:9px 12px; cursor:pointer; display:flex; gap:8px; font-size:13px; align-items:center; }
+  .dropdown div:hover { background:#1d2530; }
+  .dropdown .tag { font-size:10px; padding:1px 6px; border-radius:4px; background:#232b38; color:#8a94a6; flex-shrink:0; }
+  .tabs { display:flex; gap:6px; }
+  .tabs button { padding:7px 14px; border-radius:8px; border:1px solid #2a3340; background:#161b24; color:#9aa4b2; font-size:13px; cursor:pointer; }
+  .tabs button.active { background:#24406e; color:#cfe0ff; border-color:#3d6fe0; }
+  main { max-width:980px; margin:0 auto; padding:16px; }
+  .card { background:#141922; border:1px solid #1e2530; border-radius:12px; padding:16px; margin-bottom:14px; }
+  #quoteName { font-size:20px; font-weight:600; }
+  #quoteCode { color:#8a94a6; font-size:13px; margin-left:8px; }
+  #starBtn { float:right; background:none; border:none; font-size:20px; cursor:pointer; color:#5a6474; }
+  #starBtn.on { color:#f0c419; }
+  #bigPrice { font-size:34px; font-weight:700; margin:8px 0 2px; }
+  #bigChg { font-size:15px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px 16px; margin-top:14px; }
+  .grid .item { font-size:12px; color:#8a94a6; }
+  .grid .item b { display:block; font-size:15px; color:#d5dbe5; font-weight:600; margin-top:2px; }
+  #chartWrap { position:relative; width:100%; }
+  #klineCanvas { width:100%; height:440px; display:block; }
+  .chip-ctrl { display:flex; align-items:center; gap:10px; margin-top:10px; font-size:12px; color:#8a94a6; flex-wrap:wrap; }
+  .chip-ctrl input[type=range] { flex:1; min-width:140px; accent-color:#3d6fe0; }
+  .chip-summary { font-size:13px; color:#d5dbe5; margin-bottom:10px; }
+  .chip-note { font-size:11px; color:#5a6474; margin-top:8px; line-height:1.6; }
+  .sec-title { font-size:13px; color:#8a94a6; margin-bottom:10px; }
+  #watchPage .row { display:flex; align-items:center; padding:11px 13px; border:1px solid #1e2530; border-radius:10px; margin-bottom:8px; cursor:pointer; background:#141922; }
+  #watchPage .row:hover { border-color:#3d6fe0; }
+  #watchPage .row .nm { font-weight:600; }
+  #watchPage .row .cd { color:#8a94a6; font-size:12px; margin-left:8px; }
+  #watchPage .row .del { margin-left:auto; color:#5a6474; background:none; border:none; cursor:pointer; font-size:15px; padding:2px 8px; }
+  #watchPage .row .del:hover { color:#ef5350; }
+  .empty { color:#5a6474; text-align:center; padding:60px 0; font-size:14px; }
+  .loading { color:#5a6474; text-align:center; padding:40px 0; font-size:13px; }
+  #meta { color:#5a6474; font-size:11px; text-align:center; padding:10px 0 24px; line-height:1.8; }
+  .toast { position:fixed; top:70px; left:50%; transform:translateX(-50%); background:#242c38; color:#e8ecf3; padding:9px 18px; border-radius:8px; font-size:13px; display:none; z-index:99; }
+  .btn { padding:9px 18px; border-radius:8px; border:1px solid #3d6fe0; background:#24406e; color:#cfe0ff; font-size:14px; cursor:pointer; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .btn.ghost { background:#161b24; color:#9aa4b2; border-color:#2a3340; margin-left:8px; }
+  .tier { padding:6px 12px; border-radius:14px; border:1px solid #2a3340; background:#161b24; color:#9aa4b2; font-size:12px; cursor:pointer; }
+  .tier.active { background:#24406e; color:#cfe0ff; border-color:#3d6fe0; }
+  .rec-row { display:flex; align-items:center; gap:8px; padding:10px 4px; border-bottom:1px solid #1e2530; cursor:pointer; font-size:13px; }
+  .rec-row:hover { background:#1a2230; }
+  .rec-rank { color:#5a6474; width:26px; flex-shrink:0; font-size:12px; }
+  .rec-nm { font-weight:600; white-space:nowrap; }
+  .rec-cd { color:#8a94a6; font-size:11px; }
+  .rec-stats { margin-left:auto; text-align:right; font-size:11px; color:#8a94a6; line-height:1.6; flex-shrink:0; }
+  .rec-stats b { font-weight:600; font-size:12px; }
+  .rec-stats .lbl { color:#5a6474; font-size:10px; margin:0 2px 0 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📈 个股分析报告</h1>
+  <div class="search-box">
+    <input id="searchInput" placeholder="输入名称 / 代码搜索，如：杉杉、600722、00700" autocomplete="off">
+    <div class="dropdown" id="searchDrop"></div>
+  </div>
+  <div class="tabs">
+    <button id="tabReport" class="active">报告</button>
+    <button id="tabWatch">自选股</button>
+    <button id="tabRec">推荐股</button>
+  </div>
+</header>
+<main>
+  <div id="reportPage">
+    <div class="card">
+      <button id="starBtn">☆</button>
+      <div><span id="quoteName">搜索一只股票</span><span id="quoteCode"></span></div>
+      <div id="bigPrice" class="mono">--</div>
+      <div id="bigChg" class="mono">--</div>
+      <div class="grid" id="quoteGrid"></div>
+    </div>
+    <div class="card">
+      <div class="sec-title">日K · MA5/MA10/MA20 · 成交量 · 筹码分布</div>
+      <div id="chartWrap"><canvas id="klineCanvas"></canvas></div>
+      <div class="chip-summary mono" id="chipSummary">--</div>
+      <div class="chip-ctrl">
+        <span class="chip-slider-date mono">截至 <span id="chipDate">--</span> · 最近 <span id="chipPeriod">--</span> 个交易日</span>
+        <input type="range" id="chipRange" min="1" max="260" value="260" step="1">
+      </div>
+      <div class="chip-note">主力成本为筹码量峰密集区中心，与获利比例、平均成本同口径；按截至所选日期的最近 <span id="chipNotePeriod">120</span> 个交易日成交量估算（半衰期衰减），仅供技术参考</div>
+    </div>
+  </div>
+  <div id="watchPage" style="display:none">
+    <div class="sec-title" style="margin:4px 2px 10px">点击打开报告，× 删除</div>
+    <div id="watchList"></div>
+  </div>
+  <div id="recPage" style="display:none">
+    <div class="card">
+      <div class="sec-title">筛选规则：沪深A股全市场，60日主力净流入 &gt; 20日净流入，且窗口最早一天净流入 ≤ 60日总和的 1/3，按 60 日净流入降序取前 100（与小程序版同口径）</div>
+      <button class="btn" id="recStart">开始扫描全市场（约 2~5 分钟）</button><button class="btn ghost" id="recCancelBtn" style="display:none">取消</button>
+      <span id="recCacheInfo" style="font-size:12px;color:#5a6474;margin-left:10px"></span>
+      <div id="recProgress" style="display:none;margin-top:14px">
+        <div style="height:8px;background:#1e2530;border-radius:4px;overflow:hidden"><div id="recBar" style="height:100%;width:0;background:#3d6fe0"></div></div>
+        <div id="recProgressText" style="margin-top:8px;font-size:13px;color:#8a94a6">准备中…</div>
+      </div>
+    </div>
+    <div class="card" id="recResult" style="display:none">
+      <div id="recTiers" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
+      <div id="recCount" style="font-size:12px;color:#8a94a6;margin-bottom:6px"></div>
+      <div id="recList"></div>
+    </div>
+  </div>
+  <div id="meta">数据来源：东方财富公开行情接口 · 免费工具，不构成投资建议<br>行情数据可能存在延迟，请以交易所官方数据为准</div>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+/* ================= 工具 ================= */
+const $ = id => document.getElementById(id);
+let cbSeq = 0;
+function jsonp(url, timeout = 10000) {
+  return new Promise((resolve, reject) => {
+    const cb = "__emjp" + (++cbSeq) + "_" + Date.now();
+    const s = document.createElement("script");
+    let done = false;
+    const cleanup = (fn, val) => {
+      if (done) return; done = true;
+      clearTimeout(timer); try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+      s.remove(); fn(val);
+    };
+    const timer = setTimeout(() => cleanup(reject, new Error("请求超时")), timeout);
+    window[cb] = data => cleanup(resolve, data);
+    s.onerror = () => cleanup(reject, new Error("网络错误"));
+    s.src = url + (url.includes("?") ? "&" : "?") + "cb=" + cb + "&_=" + Date.now();
+    document.head.appendChild(s);
+  });
+}
+function fmtNum(v, d = 2) {
+  if (v === null || v === undefined || v === "" || isNaN(Number(v))) return "--";
+  return Number(v).toFixed(d);
+}
+function fmtBig(v) {
+  if (!v || isNaN(Number(v))) return "--";
+  const n = Number(v);
+  if (Math.abs(n) >= 1e8) return (n / 1e8).toFixed(2) + "亿";
+  if (Math.abs(n) >= 1e4) return (n / 1e4).toFixed(1) + "万";
+  return n.toFixed(0);
+}
+function cls(v) { const n = Number(v); return n > 0 ? "up" : n < 0 ? "down" : "flat"; }
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", 2200); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+/* ================= 股票列表与搜索 ================= */
+let stockIndex = [];
+let listLoaded = false;
+let listLoadingPromise = null;
+const FS_A = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23";
+const CLIST = "https://push2.eastmoney.com/api/qt/clist/get";
+const LIST_FIELDS = "f12,f13,f14";
+const PAGE_SIZE = 100; // 东财列表接口单页硬上限 100 条
+async function loadListPage(marketId, pn) {
+  const url = `${CLIST}?pn=${pn}&pz=${PAGE_SIZE}&po=1&np=1&fltt=2&invt=2&fid=f3&fs=${encodeURIComponent(marketId)}&fields=${LIST_FIELDS}`;
+  const j = await jsonp(url, 6000);
+  if (j && j.data && Array.isArray(j.data.diff)) return { rows: j.data.diff, total: j.data.total || 0 };
+  return { rows: [], total: 0 };
+}
+function collectRows(rows, p) {
+  for (const r of rows) {
+    const code = String(r.f12 || "");
+    if (!code) continue;
+    const market = p.mk(code);
+    stockIndex.push({ key: market + code.toUpperCase(), name: r.f14 || code, code, market, secid: p.sid(market, code) });
+  }
+}
+function updateListProgress() {
+  const el = document.getElementById("listProgress");
+  if (el) el.textContent = "正在加载股票列表… 已就绪 " + stockIndex.length.toLocaleString() + " 只（可边等边输入）";
+}
+async function loadIndex() {
+  if (listLoaded) return;
+  if (listLoadingPromise) return listLoadingPromise;
+  listLoadingPromise = (async () => {
+    const parts = [
+    { fs: FS_A, mk: c => c.charAt(0) === "6" ? "sh" : "sz", sid: (m, c) => (m === "sh" ? "1." : "0.") + c },
+    { fs: "m:116+t:3", mk: () => "hk", sid: (m, c) => "116." + c },
+  ];
+    for (const p of parts) {
+      let first;
+      try { first = await loadListPage(p.fs, 1); } catch (e) { continue; }
+      collectRows(first.rows, p);
+      updateListProgress();
+      const totalPages = Math.min(Math.ceil(first.total / PAGE_SIZE), 140);
+      const pending = [];
+      for (let pn = 2; pn <= totalPages; pn++) pending.push(pn);
+      let cursor = 0;
+      const workers = Array.from({ length: 6 }, async () => {
+        while (cursor < pending.length) {
+          const pn = pending[cursor++];
+          try {
+            const r = await loadListPage(p.fs, pn);
+            collectRows(r.rows, p);
+            updateListProgress();
+          } catch (e) { /* 单页失败跳过 */ }
+        }
+      });
+      await Promise.all(workers);
+    }
+    listLoaded = true;
+    updateListProgress();
+  })();
+  return listLoadingPromise;
+}
+function guessMarketSecid(q) {
+  q = q.trim();
+  if (/^(sh|sz|hk|us)/i.test(q)) {
+    const m = q.slice(0, 2).toLowerCase();
+    const c = q.slice(2);
+    if (m === "us") return null; // 已下线美股
+    return { key: m + c, market: m, code: c, secid: m === "sh" ? "1." + c : m === "sz" ? "0." + c : "116." + c.padStart(5, "0") };
+  }
+  if (/^\d{6}$/.test(q)) return { key: (q[0] === "6" ? "sh" : "sz") + q, market: q[0] === "6" ? "sh" : "sz", code: q, secid: (q[0] === "6" ? "1." : "0.") + q };
+  if (/^\d{1,5}$/.test(q)) { const c = q.padStart(5, "0"); return { key: "hk" + c, market: "hk", code: c, secid: "116." + c }; }
+  return null;
+}
+function doSearch(kw) {
+  kw = kw.trim().toLowerCase();
+  if (!kw) return [];
+  const out = [];
+  for (const s of stockIndex) {
+    if (s.name.toLowerCase().includes(kw) || s.code.toLowerCase().includes(kw)) out.push(s);
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
+/* ================= 行情快照 ================= */
+const SNAP_FIELDS = "f43,f44,f45,f46,f47,f48,f57,f58,f60,f84,f85,f116,f117,f162,f167,f168,f170";
+function snapUrl(secid) {
+  return `https://push2.eastmoney.com/api/qt/stock/get?secid=${secid}&fields=${SNAP_FIELDS}&fltt=2&invt=2`;
+}
+function currency(market) { return market === "hk" ? "HKD" : market === "us" ? "USD" : "CNY"; }
+
+let currentQuote = null;
+let currentLivePrice;
+async function loadQuote(meta) {
+  const j = await jsonp(snapUrl(meta.secid), 8000);
+  const d = j && j.data;
+  if (!d || d.f43 === undefined || d.f43 === null) throw new Error("未获取到行情");
+  const marketName = { sh: "沪A", sz: "深A", hk: "港股", us: "美股" }[meta.market] || meta.market;
+  currentQuote = { meta, d };
+  $("quoteName").textContent = d.f58 || meta.name;
+  $("quoteCode").textContent = `${meta.key.toUpperCase()} · ${marketName} · ${currency(meta.market)}`;
+  const price = Number(d.f43);
+  currentLivePrice = price;
+  // 筹码参考价联动：滑块在最右端（最新交易日）时按最新价口径重算筹码
+  if (klines.length) {
+    delete chipCache[klines.length - 1];
+    if (+$("chipRange").value === klines.length - 1) setChipWindow(klines.length - 1);
+  }
+  const chg = Number(d.f170);
+  const sign = chg >= 0 ? "+" : "";
+  $("bigPrice").textContent = price.toFixed(2);
+  $("bigPrice").className = "mono " + cls(chg);
+  $("bigChg").innerHTML = `<span class="${cls(chg)}">${sign}${(Number(d.f60) - price !== 0 ? (price - Number(d.f60)).toFixed(2) : "0.00")}  ${sign}${chg.toFixed(2)}%</span>`;
+  const item = (label, val, c) => `<div class="item">${label}<b class="mono ${c || ""}">${val}</b></div>`;
+  const dir = cls(price - Number(d.f60));
+  $("quoteGrid").innerHTML =
+    item("今开", fmtNum(d.f46), dir) + item("最高", fmtNum(d.f44), dir) + item("最低", fmtNum(d.f45), dir) +
+    item("昨收", fmtNum(d.f60)) + item("成交量", d.f47 !== undefined ? Number(d.f47).toLocaleString("zh-CN", { maximumFractionDigits: 0 }) + " 手" : "--") +
+    item("成交额", fmtBig(d.f48)) + item("换手率", d.f168 !== undefined ? Number(d.f168).toFixed(2) + "%" : "--") +
+    item("市盈率", fmtNum(d.f162, 1)) + item("市净率", fmtNum(d.f167, 2)) +
+    item("总市值", fmtBig(d.f116)) + item("流通市值", fmtBig(d.f117));
+  updateStar();
+}
+
+/* ================= K线 ================= */
+function klineUrl(secid, days) {
+  return `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56&klt=101&fqt=1&beg=0&end=20500101&lmt=${days}`;
+}
+let klines = [];
+async function loadKline(meta) {
+  const j = await jsonp(klineUrl(meta.secid, 260), 10000);
+  const arr = j && j.data && j.data.klines;
+  if (!Array.isArray(arr) || !arr.length) throw new Error("未获取到K线");
+  klines = arr.map(r => {
+    const p = r.split(",");
+    return { date: p[0], open: +p[1], close: +p[2], high: +p[3], low: +p[4], volume: +p[5] };
+  }).filter(k => k.date && isFinite(k.close));
+  // 切换股票：筹码缓存与滑块复位，默认截至最新交易日
+  chipCache = {};
+  chipIdx = -1;
+  $("chipRange").max = klines.length - 1;
+  $("chipRange").value = klines.length - 1;
+  chipLastRender = Date.now();
+  setChipWindow(klines.length - 1);
+}
+
+/* ================= 筹码分布 =================
+   与小工具完全同口径（services/indicators.js 的 buildChipDistribution 精确移植）：
+   成本分布周期 120 个交易日、60 个价格分箱、半衰期 60 个交易日、最大筹码条占绘图区 80%。
+   滑块语义与小工具一致：滑块位置 = 截至日期，筹码按截至该日的最近 120 个交易日成交量
+   （半衰期衰减）计算，参考价为该日收盘价；滑到最右端（最新交易日）用实时价口径。 */
+const CHIP_DEFAULTS = { period: 120, bins: 60, halfLife: 60, scale: 0.8 };
+function buildChipDistribution(kline, currentPrice, opts) {
+  const o = Object.assign({}, CHIP_DEFAULTS, opts || {});
+  const n = kline.length;
+  if (!n) return null;
+  const start = Math.max(0, n - o.period);
+  const win = kline.slice(start);
+  let min = Infinity;
+  let max = -Infinity;
+  win.forEach((k) => {
+    if (k.low !== null && k.low !== undefined && k.low < min) min = k.low;
+    if (k.high !== null && k.high !== undefined && k.high > max) max = k.high;
+  });
+  if (!isFinite(min) || !isFinite(max) || max <= min) {
+    const p = win[win.length - 1].close;
+    min = p * 0.99;
+    max = p * 1.01;
+  }
+  const bins = new Array(o.bins).fill(0);
+  const step = (max - min) / o.bins;
+  win.forEach((k, wi) => {
+    const vol = k.volume;
+    if (vol === null || vol === undefined || vol <= 0) return;
+    const daysAgo = win.length - 1 - wi;
+    const decay = Math.pow(0.5, daysAgo / o.halfLife);
+    const w = vol * decay;
+    const lo = Math.max(k.low === null || k.low === undefined ? k.close : k.low, min);
+    const hi = Math.min(k.high === null || k.high === undefined ? k.close : k.high, max);
+    if (hi <= lo) {
+      const bi = Math.min(o.bins - 1, Math.max(0, Math.floor((k.close - min) / step)));
+      bins[bi] += w;
+      return;
+    }
+    // 当日成交量按价格区间均匀分布到覆盖的分箱（按重叠长度加权）
+    const b0 = Math.max(0, Math.floor((lo - min) / step));
+    const b1 = Math.min(o.bins - 1, Math.floor((hi - min) / step));
+    const totalLen = hi - lo;
+    for (let b = b0; b <= b1; b++) {
+      const bl = min + b * step;
+      const bh = bl + step;
+      const overlap = Math.min(hi, bh) - Math.max(lo, bl);
+      if (overlap > 0) bins[b] += w * (overlap / totalLen);
+    }
+  });
+  let total = 0;
+  let profit = 0;
+  let costSum = 0;
+  let maxAmount = 0;
+  const levels = [];
+  for (let b = 0; b < o.bins; b++) {
+    const center = min + (b + 0.5) * step;
+    levels.push({ price: center, amount: bins[b] });
+    total += bins[b];
+    costSum += bins[b] * center;
+    if (bins[b] > maxAmount) maxAmount = bins[b];
+    if (currentPrice !== null && currentPrice !== undefined && center < currentPrice) {
+      profit += bins[b];
+    }
+  }
+  // 主力成本：筹码量峰最集中的价格带中心——取最大分箱及相邻达标（≥峰值50%）分箱
+  // 构成密集区，对区内分箱中心做筹码量加权平均
+  let mainCost = null;
+  if (total > 0 && maxAmount > 0) {
+    let peak = 0;
+    for (let b = 1; b < o.bins; b++) {
+      if (bins[b] > bins[peak]) peak = b;
+    }
+    const th = maxAmount * 0.5;
+    let lo = peak, hi = peak;
+    while (lo > 0 && bins[lo - 1] >= th) lo--;
+    while (hi < o.bins - 1 && bins[hi + 1] >= th) hi++;
+    let bandSum = 0, bandWeight = 0;
+    for (let b = lo; b <= hi; b++) {
+      const c = min + (b + 0.5) * step;
+      bandSum += bins[b] * c;
+      bandWeight += bins[b];
+    }
+    mainCost = bandWeight > 0 ? bandSum / bandWeight : min + (peak + 0.5) * step;
+  }
+  return {
+    levels, min, max, step, scale: o.scale, total, maxAmount,
+    profitRatio: total > 0 ? profit / total : null,
+    avgCost: total > 0 ? costSum / total : null,
+    mainCost, period: win.length,
+  };
+}
+
+/* 筹码窗口状态：滑块 index = 截至的 K 线位置；按 index 缓存，拖动 120ms 节流 */
+let chipIdx = -1;
+let chipCache = {};
+function chipAt(i) {
+  if (!klines.length) return null;
+  i = Math.max(0, Math.min(klines.length - 1, Math.round(i)));
+  if (chipCache[i]) return chipCache[i];
+  const win = klines.slice(0, i + 1);
+  const ref = i === klines.length - 1 && currentLivePrice !== undefined
+    ? currentLivePrice
+    : win[win.length - 1].close;
+  const chip = buildChipDistribution(win, ref);
+  const entry = {
+    chip,
+    ref,
+    date: win[win.length - 1].date,
+    period: chip ? String(chip.period) : "",
+    profit: chip && chip.profitRatio !== null ? (chip.profitRatio * 100).toFixed(1) + "%" : "--",
+    avg: chip && chip.avgCost !== null ? chip.avgCost.toFixed(2) : "--",
+    main: chip && chip.mainCost !== null ? chip.mainCost.toFixed(2) : "--",
+  };
+  chipCache[i] = entry;
+  return entry;
+}
+let chipLastRender = 0;
+function setChipWindow(i) {
+  if (!klines.length) return;
+  i = Math.max(0, Math.min(klines.length - 1, Math.round(i)));
+  chipIdx = i;
+  const entry = chipAt(i);
+  if (entry) {
+    $("chipSummary").textContent = `获利比例 ${entry.profit} · 平均成本 ${entry.avg} · 主力成本 ${entry.main}`;
+    $("chipDate").textContent = entry.date;
+    $("chipPeriod").textContent = entry.period;
+    $("chipNotePeriod").textContent = entry.period;
+  }
+  drawChart();
+}
+
+/* ================= 图表绘制 ================= */
+const UP = "#ef5350", DOWN = "#26a69a", GRID = "#232b38", TEXT = "#5a6474", MA5 = "#f0c419", MA10 = "#ab47bc", MA20 = "#29b6f6";
+function maArr(src, n) {
+  const out = new Array(src.length).fill(null);
+  let sum = 0;
+  for (let i = 0; i < src.length; i++) {
+    sum += src[i].close;
+    if (i >= n) sum -= src[i - n].close;
+    if (i >= n - 1) out[i] = sum / n;
+  }
+  return out;
+}
+function drawChart() {
+  const cv = $("klineCanvas");
+  const wrap = $("chartWrap");
+  const W = wrap.clientWidth, H = 440;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr;
+  cv.style.height = H + "px";
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!klines.length) {
+    ctx.fillStyle = TEXT; ctx.font = "13px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("暂无K线数据", W / 2, H / 2);
+    return;
+  }
+  const d = klines.slice(-120);
+  const chipEntry = chipIdx >= 0 ? chipAt(chipIdx) : null;
+  const chip = chipEntry && chipEntry.chip;
+  const priceH = Math.round(H * 0.60), volH = Math.round(H * 0.13), chipW = Math.round(W * 0.22);
+  const chartW = W - chipW - 8;
+  const leftP = 8, rightP = 6, topP = 10;
+  const plotW = chartW - leftP - rightP;
+  const plotH = priceH - topP;
+  const n = d.length;
+  let pmin = Infinity, pmax = -Infinity, vmax = 0;
+  for (const x of d) { pmin = Math.min(pmin, x.low); pmax = Math.max(pmax, x.high); vmax = Math.max(vmax, x.volume); }
+  if (chip) { pmin = Math.min(pmin, chip.min); pmax = Math.max(pmax, chip.max); }
+  const pad = (pmax - pmin) * 0.04 || 1e-9;
+  pmin -= pad; pmax += pad;
+  const X = i => leftP + (i + 0.5) / n * plotW;
+  const Y = v => topP + (pmax - v) / (pmax - pmin) * plotH;
+
+  // 网格与价格轴
+  ctx.strokeStyle = GRID; ctx.fillStyle = TEXT; ctx.font = "10px sans-serif"; ctx.textAlign = "left";
+  for (let g = 0; g <= 4; g++) {
+    const v = pmax - (pmax - pmin) * g / 4, y = Y(v);
+    ctx.beginPath(); ctx.moveTo(leftP, y); ctx.lineTo(leftP + plotW, y); ctx.stroke();
+    ctx.fillText(v.toFixed(2), leftP + plotW + 2, y + 3);
+  }
+  // 日期标注
+  ctx.textAlign = "center";
+  const di = [0, Math.floor(n / 2), n - 1];
+  for (const i of di) if (d[i]) ctx.fillText(d[i].date.slice(2), X(i), priceH - volH - 4);
+
+  // 蜡烛
+  const bw = Math.max(2, plotW / n * 0.62);
+  for (let i = 0; i < n; i++) {
+    const x = X(i), k = d[i];
+    const c = k.close >= k.open ? UP : DOWN;
+    ctx.strokeStyle = c; ctx.fillStyle = c;
+    ctx.beginPath(); ctx.moveTo(x, Y(k.high)); ctx.lineTo(x, Y(k.low)); ctx.stroke();
+    const yO = Y(k.open), yC = Y(k.close);
+    const top = Math.min(yO, yC), h = Math.max(1, Math.abs(yC - yO));
+    ctx.fillRect(x - bw / 2, top, bw, h);
+  }
+  // MA 线
+  const mas = [[5, MA5], [10, MA10], [20, MA20]];
+  for (const [per, color] of mas) {
+    const arr = maArr(d, per);
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < n; i++) {
+      if (arr[i] === null) continue;
+      const x = X(i), y = Y(arr[i]);
+      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.fillStyle = color; ctx.textAlign = "right";
+    ctx.fillText("MA" + per + " " + (arr[n - 1] !== null ? arr[n - 1].toFixed(2) : "--"), leftP + plotW - 2, topP + 10 + mas.indexOf([per, color]) * 13);
+    ctx.lineWidth = 1;
+  }
+  // 成交量
+  const vy = priceH + 6, vh = volH - 14;
+  ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(leftP, vy); ctx.lineTo(leftP + plotW, vy); ctx.stroke();
+  for (let i = 0; i < n; i++) {
+    const k = d[i];
+    ctx.fillStyle = k.close >= k.open ? UP : DOWN;
+    const h = vmax ? k.volume / vmax * vh : 0;
+    ctx.fillRect(X(i) - bw / 2, vy + vh - h, bw, h);
+  }
+
+  // 筹码分布（右侧）：与小工具 renderChip 同口径——现价以下为获利盘（红），以上为套牢盘（绿）；
+  // 紫色虚线主力成本线（白底标注），蓝色虚线现价参考线；筹码区使用独立价格刻度（chip.min..chip.max）
+  if (chip && chip.levels.length) {
+    const cur = chipEntry.ref;
+    const cx0 = leftP + plotW + 34, cx1 = W - 2;
+    const cTop = topP, cH = plotH;
+    const yOf = v => cTop + ((chip.max - v) / (chip.max - chip.min)) * cH;
+    const barH = cH / chip.levels.length;
+    for (const lv of chip.levels) {
+      if (lv.amount <= 0) continue;
+      const top = yOf(lv.price + chip.step / 2);
+      const wBar = (lv.amount / chip.maxAmount) * (cx1 - cx0) * chip.scale;
+      const profitable = cur !== null && cur !== undefined && lv.price < cur;
+      ctx.fillStyle = profitable ? "rgba(239,83,80,0.55)" : "rgba(38,166,154,0.45)";
+      ctx.fillRect(cx0, top, wBar, Math.max(1, barH - 0.5));
+    }
+    // 主力成本线（#9B59B6 紫色虚线 + 白底标注，贴近顶部时标注画在线下方）
+    if (chip.mainCost !== null && chip.mainCost >= chip.min && chip.mainCost <= chip.max) {
+      const my = yOf(chip.mainCost);
+      ctx.strokeStyle = "#9B59B6"; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(cx0, my); ctx.lineTo(cx1, my); ctx.stroke();
+      ctx.setLineDash([]);
+      const label = "主力成本 " + chip.mainCost.toFixed(2);
+      ctx.font = "9px sans-serif";
+      const tw = ctx.measureText(label).width;
+      const labelBelow = my < cTop + 14;
+      const labelY = labelBelow ? my + 11 : my - 4;
+      ctx.fillStyle = "rgba(20,25,34,0.88)";
+      ctx.fillRect(cx0 + 2, labelY - 9, tw + 6, 12);
+      ctx.fillStyle = "#9B59B6"; ctx.textAlign = "left";
+      ctx.fillText(label, cx0 + 5, labelY);
+    }
+    // 现价参考线（#2B5FD9 蓝色虚线）
+    if (cur !== null && cur !== undefined && cur >= chip.min && cur <= chip.max) {
+      const cy = yOf(cur);
+      ctx.strokeStyle = "#2B5FD9"; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(cx0, cy); ctx.lineTo(cx1, cy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = TEXT; ctx.font = "9px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText("筹码", cx0, topP - 1);
+  }
+}
+
+/* ================= 自选股 ================= */
+function getWatch() {
+  try { return JSON.parse(localStorage.getItem("stockwatch") || "[]"); } catch (e) { return []; }
+}
+function setWatch(w) { localStorage.setItem("stockwatch", JSON.stringify(w)); updateStar(); renderWatch(); }
+function inWatch(key) { return getWatch().some(s => s.key === key); }
+function updateStar() {
+  if (!currentQuote) return;
+  $("starBtn").textContent = inWatch(currentQuote.meta.key) ? "★" : "☆";
+  $("starBtn").className = inWatch(currentQuote.meta.key) ? "on" : "";
+}
+$("starBtn").onclick = () => {
+  if (!currentQuote) return;
+  const w = getWatch();
+  const i = w.findIndex(s => s.key === currentQuote.meta.key);
+  if (i >= 0) { w.splice(i, 1); toast("已移出自选"); }
+  else { w.push({ key: currentQuote.meta.key, name: currentQuote.d.f58 || currentQuote.meta.name }); toast("已加入自选"); }
+  setWatch(w); updateStar();
+};
+function renderWatch() {
+  const w = getWatch();
+  const el = $("watchList");
+  if (!w.length) { el.innerHTML = '<div class="empty">暂无自选股<br><span style="font-size:12px">搜索股票后点右上角 ☆ 添加</span></div>'; return; }
+  el.innerHTML = "";
+  for (const s of w) {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = `<span class="nm">${esc(s.name)}</span><span class="cd mono">${esc(s.key.toUpperCase())}</span><button class="del">×</button>`;
+    row.onclick = () => openStock(s.key, true);
+    row.querySelector(".del").onclick = e => { e.stopPropagation(); setWatch(getWatch().filter(x => x.key !== s.key)); toast("已删除"); };
+    el.appendChild(row);
+  }
+}
+
+/* ================= 报告打开 ================= */
+let meta = null;
+async function openStock(keyOrKw, isKey) {
+  let m = null;
+  if (isKey) {
+    m = stockIndex.find(s => s.key === keyOrKw.toLowerCase()) || guessMarketSecid(keyOrKw);
+  } else {
+    m = guessMarketSecid(keyOrKw);
+    if (m) m.name = m.code;
+  }
+  if (!m) { toast("无法识别的代码"); return; }
+  meta = m;
+  showPage("report");
+  $("quoteName").textContent = m.name || "加载中…";
+  $("quoteCode").textContent = m.key.toUpperCase();
+  $("bigPrice").textContent = "--"; $("bigChg").textContent = "--"; $("quoteGrid").innerHTML = "";
+  try { await loadQuote(m); } catch (e) { toast("行情获取失败：" + e.message); }
+  try { await loadKline(m); } catch (e) { /* K线失败保留空图 */ }
+}
+
+/* ================= 搜索交互 ================= */
+const input = $("searchInput"), drop = $("searchDrop");
+let searchTimer = null;
+input.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    if (!listLoaded) {
+      drop.innerHTML = "<div style='padding:12px;color:#5a6474' id='listProgress'>正在加载股票列表…</div>";
+      drop.style.display = "block";
+      loadIndex().then(() => input.dispatchEvent(new Event("input")));
+      return;
+    }
+    const kw = input.value.trim();
+    if (!kw) { drop.style.display = "none"; return; }
+    const results = doSearch(kw);
+    if (!results.length) {
+      const g = guessMarketSecid(kw);
+      drop.innerHTML = `<div data-key="${g ? esc(g.key) : ""}" style="color:#8a94a6">${g ? `直接打开：${esc(kw)} <span class="tag">${esc(g.key.toUpperCase())}</span>` : "无匹配结果，换个关键词"}</div>`;
+      drop.style.display = "block";
+      const d0 = drop.querySelector("div");
+      d0.onclick = () => { if (g) { openStock(g.key, true); drop.style.display = "none"; } };
+      return;
+    }
+    drop.innerHTML = results.slice(0, 30).map(s => `<div data-key="${s.key}"><span class="tag">${esc(s.market.toUpperCase())}</span><span class="nm">${esc(s.name)}</span><span class="cd" style="color:#8a94a6">${esc(s.code.toUpperCase())}</span></div>`).join("");
+    drop.style.display = "block";
+    drop.querySelectorAll("div[data-key]").forEach(div => {
+      div.onclick = () => { openStock(div.dataset.key, true); drop.style.display = "none"; };
+    });
+  }, 250);
+});
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    const first = drop.querySelector("div[data-key]");
+    if (first) { first.click(); return; }
+    const kw = input.value.trim();
+    if (kw) openStock(kw, false);
+  }
+});
+document.addEventListener("click", e => { if (!e.target.closest(".search-box")) drop.style.display = "none"; });
+
+/* ================= 推荐股扫描 ================= */
+const RECFLOW_HOSTS = ["push2his.eastmoney.com", "41.push2his.eastmoney.com", "92.push2his.eastmoney.com"];
+const REC_CACHE_KEY = "recommend_cache_v1";
+let recCtx = null, recScanning = false, recCancel = false;
+let recWaitTimer = null, recWaitSec = 0, recProgress = { scanned: 0, total: 0 };
+let recData = [], recTotalMatched = 0, recTier = "all";
+const REC_TIERS = [["全部", "all", null, null], ["0~10", "t0", 0, 10], ["10~20", "t1", 10, 20], ["20~50", "t2", 20, 50], ["50~100", "t3", 50, 100], ["100+", "t4", 100, Infinity]];
+
+function fflowUrl(secid) {
+  const h = RECFLOW_HOSTS[Math.floor(Math.random() * RECFLOW_HOSTS.length)];
+  return `https://${h}/api/qt/stock/fflow/daykline/get?secid=${secid}&lmt=60&fields1=f1,f2,f3,f7&fields2=f51,f52`;
+}
+async function fetchFlows(secid) {
+  try {
+    const j = await jsonp(fflowUrl(secid), 5000);
+    const arr = j && j.data && j.data.klines;
+    if (!Array.isArray(arr) || arr.length < 60) return null;
+    const flows = arr.slice(0, 60).map(r => parseFloat(String(r).split(",")[1])).filter(Number.isFinite);
+    return flows.length === 60 ? flows : null;
+  } catch (e) { return null; }
+}
+function evalFlows(flows) {
+  const sum60 = flows.reduce((a, b) => a + b, 0);
+  const sum20 = flows.slice(-20).reduce((a, b) => a + b, 0);
+  if (!(sum60 > sum20)) return null;
+  if (!(flows[0] <= sum60 / 3)) return null;
+  return { sum60, sum20, day59: flows[0] };
+}
+function fmtInflow(v) {
+  const n = Math.abs(v);
+  const s = v >= 0 ? "+" : "";
+  if (n >= 1e8) return s + (v / 1e8).toFixed(2) + "亿";
+  if (n >= 1e4) return s + (v / 1e4).toFixed(1) + "万";
+  return s + v.toFixed(0);
+}
+function recWaitStart() {
+  recWaitSec = 0;
+  recWaitTimer = setInterval(() => { recWaitSec++; updateRecProgressText(); }, 1000);
+}
+function recWaitStop() { clearInterval(recWaitTimer); recWaitTimer = null; }
+function updateRecProgressText() {
+  if (!recCtx) return;
+  const mm = String(Math.floor(recWaitSec / 60)).padStart(2, "0");
+  const ss = String(recWaitSec % 60).padStart(2, "0");
+  recCtx.text.innerHTML = `已扫描 <b style="color:#d5dbe5">${recProgress.scanned}</b>/${recProgress.total} · 已等待 <b class="mono" style="color:#d5dbe5">${mm}:${ss}</b>` + (recCancel ? " · 正在取消…" : "");
+}
+async function fetchRecQuotes(list) {
+  for (let i = 0; i < list.length; i += 50) {
+    const batch = list.slice(i, i + 50);
+    try {
+      const j = await jsonp(`https://push2.eastmoney.com/api/qt/ulist.np/get?secids=${encodeURIComponent(batch.map(x => x.secid).join(","))}&fields=f12,f13,f14,f2,f3&fltt=2&invt=2`, 8000);
+      const arr = j && j.data && j.data.diff;
+      if (!Array.isArray(arr)) continue;
+      for (const q of arr) {
+        const key = (q.f13 === 1 ? "sh" : q.f13 === 0 ? "sz" : "hk") + String(q.f12);
+        const it = batch.find(x => x.key === key);
+        if (it) { it.price = (q.f2 === null || q.f2 === "-" ? null : q.f2); it.name = q.f14 || it.name; }
+      }
+    } catch (e) { /* 补价失败不阻塞列表 */ }
+  }
+  return list;
+}
+async function runRecScan() {
+  if (recScanning) return;
+  recScanning = true; recCancel = false;
+  $("recProgress").style.display = "";
+  $("recStart").style.display = "none";
+  $("recCancelBtn").style.display = "";
+  recCtx = { bar: $("recBar"), text: $("recProgressText") };
+  if (!listLoaded) {
+    recCtx.text.textContent = "正在加载股票列表…";
+    await loadIndex();
+    if (recCancel) {
+      recScanning = false;
+      $("recProgress").style.display = "none";
+      $("recStart").style.display = "";
+      $("recCancelBtn").style.display = "none";
+      return;
+    }
+  }
+  const univ = stockIndex.filter(s => s.market === "sh" || s.market === "sz");
+  const total = recProgress.total = univ.length;
+  recProgress.scanned = 0;
+  recWaitStart();
+  updateRecProgressText();
+  const results = [], failed = [];
+  let cursor = 0;
+  const CONC = 10;
+  const workers = Array.from({ length: CONC }, async () => {
+    while (!recCancel && cursor < total) {
+      const s = univ[cursor++];
+      const flows = await fetchFlows(s.secid);
+      recProgress.scanned++;
+      if (recCancel) break;
+      if (flows) {
+        const r = evalFlows(flows);
+        if (r) results.push({ key: s.key, name: s.name, secid: s.secid, ...r });
+      } else failed.push(s);
+      if (recProgress.scanned % 20 === 0) { recCtx.bar.style.width = (recProgress.scanned / total * 100).toFixed(1) + "%"; updateRecProgressText(); }
+    }
+  });
+  await Promise.all(workers);
+  if (!recCancel && failed.length > 0) {
+    recCtx.text.innerHTML += "<br>补扫 " + failed.length + " 只失败标的…";
+    let fcur = 0;
+    const retryWorkers = Array.from({ length: 4 }, async () => {
+      while (!recCancel && fcur < failed.length) {
+        const s = failed[fcur++];
+        const flows = await fetchFlows(s.secid);
+        recProgress.scanned++;
+        if (flows) { const r = evalFlows(flows); if (r) results.push({ key: s.key, name: s.name, secid: s.secid, ...r }); }
+        if (recProgress.scanned % 20 === 0) { recCtx.bar.style.width = (recProgress.scanned / total * 100).toFixed(1) + "%"; updateRecProgressText(); }
+      }
+    });
+    await Promise.all(retryWorkers);
+  }
+  recWaitStop();
+  if (recCancel) {
+    $("recProgress").style.display = "none";
+    $("recStart").style.display = "";
+    $("recCancelBtn").style.display = "none";
+    recScanning = false;
+    toast("已取消扫描");
+    return;
+  }
+  results.sort((a, b) => b.sum60 - a.sum60);
+  recTotalMatched = results.length;
+  const top = results.slice(0, 100);
+  recCtx.bar.style.width = "100%";
+  recCtx.text.innerHTML = `扫描完成：命中 <b style="color:#d5dbe5">${recTotalMatched}</b> 只，展示前 100`;
+  await fetchRecQuotes(top);
+  localStorage.setItem(REC_CACHE_KEY, JSON.stringify({ time: Date.now(), list: top, matched: recTotalMatched }));
+  $("recProgress").style.display = "none";
+  $("recStart").style.display = "";
+  $("recCancelBtn").style.display = "none";
+  $("recCacheInfo").textContent = "结果来自 " + new Date().toLocaleTimeString() + " 扫描（30 分钟内可再次查看）";
+  renderRec(top);
+  recScanning = false;
+  toast(`扫描完成：命中 ${recTotalMatched} 只`);
+}
+$("recStart").onclick = runRecScan;
+$("recCancelBtn").onclick = () => { recCancel = true; updateRecProgressText(); };
+function renderRec(list) {
+  recData = list; recTier = "all";
+  $("recResult").style.display = "";
+  renderRecTiers();
+  renderRecList();
+}
+function renderRecTiers() {
+  $("recTiers").innerHTML = REC_TIERS.map(([label, id]) => `<button class="tier${recTier === id ? " active" : ""}" data-tier="${id}">${label}</button>`).join("");
+  $("recTiers").querySelectorAll("button").forEach(b => { b.onclick = () => { recTier = b.dataset.tier; renderRecTiers(); renderRecList(); }; });
+}
+function renderRecList() {
+  const t = REC_TIERS.find(x => x[1] === recTier);
+  const rows = recData.filter(x => t[2] === null || (x.price !== null && x.price !== undefined && x.price >= t[2] && x.price < t[3]));
+  $("recCount").textContent = (t[2] === null ? "全部" : "符合 " + t[0] + " 档") + ` · 共 ${rows.length} 只` + (recData.length === 100 && recTotalMatched > 100 ? `（全市场命中 ${recTotalMatched} 只，仅展示前 100）` : "");
+  if (!rows.length) { $("recList").innerHTML = '<div class="empty">该档位暂无符合条件的股票</div>'; return; }
+  $("recList").innerHTML = rows.map((x, i) => `
+    <div class="rec-row" data-key="${x.key}">
+      <span class="rec-rank mono">${i + 1}</span>
+      <span class="rec-nm">${esc(x.name)}</span>
+      <span class="rec-cd mono">${esc(x.key.toUpperCase())}</span>
+      <span class="rec-stats mono">
+        <b class="${cls(x.sum60)}">60日 ${fmtInflow(x.sum60)}</b><br>
+        <span class="lbl">20日</span><span class="${cls(x.sum20)}">${fmtInflow(x.sum20)}</span>
+        <span class="lbl">59日</span><span class="${cls(x.day59)}">${fmtInflow(x.day59)}</span>
+        <span class="lbl">现价</span><b>${x.price !== null && x.price !== undefined ? Number(x.price).toFixed(2) : "--"}</b>
+      </span>
+    </div>`).join("");
+  $("recList").querySelectorAll(".rec-row").forEach(r => { r.onclick = () => openStock(r.dataset.key, true); });
+}
+function renderRecCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(REC_CACHE_KEY) || "null");
+    if (c && c.list && c.list.length && Date.now() - c.time < 30 * 60 * 1000) {
+      recTotalMatched = c.matched || c.list.length;
+      renderRec(c.list);
+      $("recCacheInfo").textContent = "结果来自 " + new Date(c.time).toLocaleTimeString() + " 缓存（30 分钟内有效）";
+      return;
+    }
+    if (c && c.list) $("recCacheInfo").textContent = "上次结果已过期（30 分钟），可重新扫描";
+  } catch (e) {}
+}
+
+/* ================= 页面切换 ================= */
+function showPage(p) {
+  $("reportPage").style.display = p === "report" ? "" : "none";
+  $("watchPage").style.display = p === "watch" ? "" : "none";
+  $("recPage").style.display = p === "rec" ? "" : "none";
+  $("tabReport").className = p === "report" ? "active" : "";
+  $("tabWatch").className = p === "watch" ? "active" : "";
+  $("tabRec").className = p === "rec" ? "active" : "";
+  if (p === "report") requestAnimationFrame(drawChart);
+  if (p === "watch") renderWatch();
+  if (p === "rec") renderRecCache();
+}
+$("tabReport").onclick = () => showPage("report");
+$("tabWatch").onclick = () => showPage("watch");
+$("tabRec").onclick = () => showPage("rec");
+
+/* ================= 控件 ================= */
+let chipThrottleTimer = null;
+$("chipRange").addEventListener("input", () => {
+  const i = +$("chipRange").value;
+  const now = Date.now();
+  if (now - chipLastRender >= 120) { chipLastRender = now; setChipWindow(i); }
+  else if (!chipThrottleTimer) {
+    chipThrottleTimer = setTimeout(() => {
+      chipThrottleTimer = null;
+      chipLastRender = Date.now();
+      setChipWindow(i);
+    }, 120);
+  }
+});
+$("chipRange").addEventListener("change", () => {
+  if (chipThrottleTimer) { clearTimeout(chipThrottleTimer); chipThrottleTimer = null; }
+  chipLastRender = Date.now();
+  setChipWindow(+$("chipRange").value);
+});
+window.addEventListener("resize", drawChart);
+
+// 预载列表（后台静默加载，不阻塞使用）
+showPage("report");
+loadIndex().then(() => { if (input.value.trim()) input.dispatchEvent(new Event("input")); });
+</script>
+</body>
+</html>
