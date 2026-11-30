@@ -142,6 +142,40 @@ function jsonp(url, timeout = 10000) {
     document.head.appendChild(s);
   });
 }
+// 原生 <script> 加载（腾讯 qt.gtimg.cn 的 v_ 报价格式天然支持脚本引入）
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    let done = false;
+    const t = setTimeout(() => { if (!done) { done = true; s.remove(); reject(new Error("timeout")); } }, 8000);
+    s.onload = () => { if (!done) { done = true; clearTimeout(t); s.remove(); resolve(); } };
+    s.onerror = () => { if (!done) { done = true; clearTimeout(t); s.remove(); reject(new Error("load error")); } };
+    s.src = src;
+    document.head.appendChild(s);
+  });
+}
+// 腾讯 qt.gtimg.cn 单只快照 → 与东财字段同口径（f43 最新价等）
+async function tencentQuote(secid) {
+  const market = secid.charAt(0) === "1" ? "sh" : secid.charAt(0) === "0" ? "sz" : "hk";
+  const code = market === "hk" ? secid.slice(4).padStart(5, "0") : secid.slice(2);
+  const key = market + code;
+  await loadScript("https://qt.gtimg.cn/q=" + key);
+  let v = null;
+  try { v = window["v_" + key]; delete window["v_" + key]; } catch (e) {}
+  if (!v) throw new Error("腾讯快照为空");
+  const f = v.split("~");
+  if (f.length < 47) throw new Error("腾讯快照字段不足");
+  const num = i => { const n = parseFloat(f[i]); return Number.isFinite(n) ? n : null; };
+  const price = num(3);
+  if (price === null || price <= 0) throw new Error("腾讯快照价格无效");
+  return {
+    f43: price, f44: num(33), f45: num(34), f46: num(5),
+    f47: num(6), f48: num(37) !== null ? num(37) * 10000 : null,
+    f57: f[2] || "", f58: f[1] || "",
+    f60: num(4), f116: num(45), f117: null,
+    f162: num(39), f167: num(46), f168: num(38), f170: num(32),
+  };
+}
 function fmtNum(v, d = 2) {
   if (v === null || v === undefined || v === "" || isNaN(Number(v))) return "--";
   return Number(v).toFixed(d);
@@ -156,6 +190,7 @@ function fmtBig(v) {
 function cls(v) { const n = Number(v); return n > 0 ? "up" : n < 0 ? "down" : "flat"; }
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", 2200); }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 /* ================= 股票列表与搜索 ================= */
 let stockIndex = [];
@@ -200,7 +235,7 @@ async function loadIndex() {
       const pending = [];
       for (let pn = 2; pn <= totalPages; pn++) pending.push(pn);
       let cursor = 0;
-      const workers = Array.from({ length: 6 }, async () => {
+      const workers = Array.from({ length: 4 }, async () => { // 降并发削峰，防触发限流
         while (cursor < pending.length) {
           const pn = pending[cursor++];
           try {
@@ -208,6 +243,7 @@ async function loadIndex() {
             collectRows(r.rows, p);
             updateListProgress();
           } catch (e) { /* 单页失败跳过 */ }
+          await sleep(120); // 分页间隔，摊薄请求密度
         }
       });
       await Promise.all(workers);
@@ -249,9 +285,20 @@ function currency(market) { return market === "hk" ? "HKD" : market === "us" ? "
 
 let currentQuote = null;
 let currentLivePrice;
+// 快照源链：腾讯 qt.gtimg.cn → 东财 push2 → push2delay
+async function emSnapshot(secid) {
+  for (const h of ["push2.eastmoney.com", "push2delay.eastmoney.com"]) {
+    try {
+      const j = await jsonp(`https://${h}/api/qt/stock/get?secid=${encodeURIComponent(secid)}&fields=${SNAP_FIELDS}&fltt=2&invt=2`, 8000);
+      if (j && j.data && j.data.f43 !== undefined && j.data.f43 !== null) return j.data;
+    } catch (e) {}
+  }
+  return null;
+}
 async function loadQuote(meta) {
-  const j = await jsonp(snapUrl(meta.secid), 8000);
-  const d = j && j.data;
+  let d = null;
+  try { d = await tencentQuote(meta.secid); } catch (e) { /* 走东财 */ }
+  if (!d) d = await emSnapshot(meta.secid);
   if (!d || d.f43 === undefined || d.f43 === null) throw new Error("未获取到行情");
   const marketName = { sh: "沪A", sz: "深A", hk: "港股", us: "美股" }[meta.market] || meta.market;
   currentQuote = { meta, d };
@@ -286,7 +333,12 @@ function klineUrl(secid, days) {
 }
 let klines = [];
 async function loadKline(meta) {
-  const j = await jsonp(klineUrl(meta.secid, 260), 10000);
+  let j = null, lastErr = null;
+  for (let a = 0; a < 2; a++) {
+    try { j = await jsonp(klineUrl(meta.secid, 260), 10000); break; }
+    catch (e) { lastErr = e; if (a === 0) await sleep(300); }
+  }
+  if (!j) throw lastErr || new Error("未获取到K线");
   const arr = j && j.data && j.data.klines;
   if (!Array.isArray(arr) || !arr.length) throw new Error("未获取到K线");
   klines = arr.map(r => {
@@ -677,13 +729,16 @@ function fflowUrl(secid) {
   return `https://${h}/api/qt/stock/fflow/daykline/get?secid=${secid}&lmt=60&fields1=f1,f2,f3,f7&fields2=f51,f52`;
 }
 async function fetchFlows(secid) {
-  try {
-    const j = await jsonp(fflowUrl(secid), 5000);
-    const arr = j && j.data && j.data.klines;
-    if (!Array.isArray(arr) || arr.length < 60) return null;
-    const flows = arr.slice(0, 60).map(r => parseFloat(String(r).split(",")[1])).filter(Number.isFinite);
-    return flows.length === 60 ? flows : null;
-  } catch (e) { return null; }
+  for (let a = 0; a < 2; a++) {
+    try {
+      const j = await jsonp(fflowUrl(secid), 5000);
+      const arr = j && j.data && j.data.klines;
+      if (!Array.isArray(arr) || arr.length < 60) return null;
+      const flows = arr.slice(0, 60).map(r => parseFloat(String(r).split(",")[1])).filter(Number.isFinite);
+      return flows.length === 60 ? flows : null;
+    } catch (e) { if (a === 0) await sleep(300); }
+  }
+  return null;
 }
 function evalFlows(flows) {
   const sum60 = flows.reduce((a, b) => a + b, 0);
@@ -710,19 +765,45 @@ function updateRecProgressText() {
   const ss = String(recWaitSec % 60).padStart(2, "0");
   recCtx.text.innerHTML = `已扫描 <b style="color:#d5dbe5">${recProgress.scanned}</b>/${recProgress.total} · 已等待 <b class="mono" style="color:#d5dbe5">${mm}:${ss}</b>` + (recCancel ? " · 正在取消…" : "");
 }
+// 腾讯批量报价（v_ 格式，一次可带 50 只）
+async function tencentBatchQuote(keys) {
+  const out = {};
+  try {
+    await loadScript("https://qt.gtimg.cn/q=" + keys.join(","));
+    for (const k of keys) {
+      let v = null;
+      try { v = window["v_" + k]; delete window["v_" + k]; } catch (e) {}
+      if (!v) continue;
+      const f = v.split("~");
+      if (f.length < 40) continue;
+      out[k] = { name: f[1], price: parseFloat(f[3]) || null };
+    }
+  } catch (e) { /* 批量失败跳过 */ }
+  return out;
+}
 async function fetchRecQuotes(list) {
   for (let i = 0; i < list.length; i += 50) {
     const batch = list.slice(i, i + 50);
     try {
       const j = await jsonp(`https://push2.eastmoney.com/api/qt/ulist.np/get?secids=${encodeURIComponent(batch.map(x => x.secid).join(","))}&fields=f12,f13,f14,f2,f3&fltt=2&invt=2`, 8000);
       const arr = j && j.data && j.data.diff;
-      if (!Array.isArray(arr)) continue;
-      for (const q of arr) {
-        const key = (q.f13 === 1 ? "sh" : q.f13 === 0 ? "sz" : "hk") + String(q.f12);
-        const it = batch.find(x => x.key === key);
-        if (it) { it.price = (q.f2 === null || q.f2 === "-" ? null : q.f2); it.name = q.f14 || it.name; }
+      if (Array.isArray(arr)) {
+        for (const q of arr) {
+          const key = (q.f13 === 1 ? "sh" : q.f13 === 0 ? "sz" : "hk") + String(q.f12);
+          const it = batch.find(x => x.key === key);
+          if (it) { it.price = (q.f2 === null || q.f2 === "-" ? null : q.f2); it.name = q.f14 || it.name; }
+        }
       }
-    } catch (e) { /* 补价失败不阻塞列表 */ }
+    } catch (e) { /* 东财失败，走腾讯批量兜底 */ }
+    // 东财缺失的，用腾讯批量补齐
+    const missingKeys = batch.filter(x => x.price === undefined || x.price === null).map(x => x.key);
+    if (missingKeys.length) {
+      const tq = await tencentBatchQuote(missingKeys);
+      for (const k of Object.keys(tq)) {
+        const it = batch.find(x => x.key === k);
+        if (it) { it.price = tq[k].price; it.name = it.name || tq[k].name; }
+      }
+    }
   }
   return list;
 }
@@ -751,7 +832,7 @@ async function runRecScan() {
   updateRecProgressText();
   const results = [], failed = [];
   let cursor = 0;
-  const CONC = 10;
+  const CONC = 6; // 削峰：低并发 + 每只间隔，防触发限流
   const workers = Array.from({ length: CONC }, async () => {
     while (!recCancel && cursor < total) {
       const s = univ[cursor++];
@@ -763,6 +844,7 @@ async function runRecScan() {
         if (r) results.push({ key: s.key, name: s.name, secid: s.secid, ...r });
       } else failed.push(s);
       if (recProgress.scanned % 20 === 0) { recCtx.bar.style.width = (recProgress.scanned / total * 100).toFixed(1) + "%"; updateRecProgressText(); }
+      await sleep(40);
     }
   });
   await Promise.all(workers);
@@ -776,6 +858,7 @@ async function runRecScan() {
         recProgress.scanned++;
         if (flows) { const r = evalFlows(flows); if (r) results.push({ key: s.key, name: s.name, secid: s.secid, ...r }); }
         if (recProgress.scanned % 20 === 0) { recCtx.bar.style.width = (recProgress.scanned / total * 100).toFixed(1) + "%"; updateRecProgressText(); }
+        await sleep(60);
       }
     });
     await Promise.all(retryWorkers);
