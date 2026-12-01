@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>个股分析报告 · HTML版</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -62,6 +62,31 @@
   .rec-stats { margin-left:auto; text-align:right; font-size:11px; color:#8a94a6; line-height:1.6; flex-shrink:0; }
   .rec-stats b { font-weight:600; font-size:12px; }
   .rec-stats .lbl { color:#5a6474; font-size:10px; margin:0 2px 0 8px; }
+
+  /* ===== 移动端适配（≤640px） ===== */
+  body { -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+  @media (max-width:640px) {
+    header { padding:10px 12px; gap:8px; }
+    header h1 { font-size:15px; }
+    .tabs button { padding:6px 10px; font-size:12px; }
+    main { padding:10px; }
+    .card { padding:12px; border-radius:10px; margin-bottom:10px; }
+    .search-box { max-width:none; min-width:120px; }
+    .search-box input { padding:8px 10px; font-size:13px; }
+    .dropdown { max-height:52vh; }
+    #quoteName { font-size:17px; }
+    #bigPrice { font-size:28px; }
+    #bigChg { font-size:13px; }
+    .grid { grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px 10px; margin-top:12px; }
+    .grid .item b { font-size:13px; }
+    .chip-summary { font-size:12px; }
+    .chip-note { font-size:10px; }
+    .rec-nm { font-size:13px; }
+    .rec-stats { font-size:10px; line-height:1.5; }
+    .btn { font-size:13px; padding:8px 14px; }
+    #watchPage .row { padding:10px 12px; }
+    #meta { padding-bottom:16px; }
+  }
 </style>
 </head>
 <body>
@@ -355,11 +380,11 @@ async function loadKline(meta) {
 }
 
 /* ================= 筹码分布 =================
-   与小工具完全同口径（services/indicators.js 的 buildChipDistribution 精确移植）：
-   成本分布周期 120 个交易日、60 个价格分箱、半衰期 60 个交易日、最大筹码条占绘图区 80%。
-   滑块语义与小工具一致：滑块位置 = 截至日期，筹码按截至该日的最近 120 个交易日成交量
-   （半衰期衰减）计算，参考价为该日收盘价；滑到最右端（最新交易日）用实时价口径。 */
-const CHIP_DEFAULTS = { period: 120, bins: 60, halfLife: 60, scale: 0.8 };
+   基于小工具 buildChipDistribution 移植：60 个价格分箱、半衰期 60 个交易日、
+   最大筹码条占绘图区 80%。滑块语义与小工具一致：滑块位置 = 截至日期，
+   筹码按截至该日的最近 60 个交易日成交量（半衰期衰减）计算，
+   参考价为该日收盘价；滑到最右端（最新交易日）用实时价口径。 */
+const CHIP_DEFAULTS = { period: 60, bins: 60, halfLife: 60, scale: 0.8 };
 function buildChipDistribution(kline, currentPrice, opts) {
   const o = Object.assign({}, CHIP_DEFAULTS, opts || {});
   const n = kline.length;
@@ -500,7 +525,8 @@ function maArr(src, n) {
 function drawChart() {
   const cv = $("klineCanvas");
   const wrap = $("chartWrap");
-  const W = wrap.clientWidth, H = 440;
+  const isNarrow = (window.innerWidth || 700) < 640;
+  const W = wrap.clientWidth, H = isNarrow ? 330 : 440;
   const dpr = window.devicePixelRatio || 1;
   cv.width = W * dpr; cv.height = H * dpr;
   cv.style.height = H + "px";
@@ -515,7 +541,7 @@ function drawChart() {
   const d = klines.slice(-120);
   const chipEntry = chipIdx >= 0 ? chipAt(chipIdx) : null;
   const chip = chipEntry && chipEntry.chip;
-  const priceH = Math.round(H * 0.60), volH = Math.round(H * 0.13), chipW = Math.round(W * 0.22);
+  const priceH = Math.round(H * 0.60), volH = Math.round(H * 0.13), chipW = Math.round(W * (isNarrow ? 0.27 : 0.22));
   const chartW = W - chipW - 8;
   const leftP = 8, rightP = 6, topP = 10;
   const plotW = chartW - leftP - rightP;
