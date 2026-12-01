@@ -49,6 +49,8 @@
   .loading { color:#5a6474; text-align:center; padding:40px 0; font-size:13px; }
   #meta { color:#5a6474; font-size:11px; text-align:center; padding:10px 0 24px; line-height:1.8; }
   .toast { position:fixed; top:70px; left:50%; transform:translateX(-50%); background:#242c38; color:#e8ecf3; padding:9px 18px; border-radius:8px; font-size:13px; display:none; z-index:99; }
+  .back-btn { background:none; border:1px solid #2a3340; color:#9aa4b2; border-radius:8px; padding:6px 12px; font-size:13px; cursor:pointer; flex-shrink:0; -webkit-tap-highlight-color:transparent; }
+  .back-btn:active { background:#1d2530; }
   .btn { padding:9px 18px; border-radius:8px; border:1px solid #3d6fe0; background:#24406e; color:#cfe0ff; font-size:14px; cursor:pointer; }
   .btn:disabled { opacity:.5; cursor:default; }
   .btn.ghost { background:#161b24; color:#9aa4b2; border-color:#2a3340; margin-left:8px; }
@@ -91,6 +93,7 @@
 </head>
 <body>
 <header>
+  <button id="backBtn" class="back-btn" style="display:none" onclick="goBack()">← 返回</button>
   <h1>📈 个股分析报告</h1>
   <div class="search-box">
     <input id="searchInput" placeholder="输入名称 / 代码搜索，如：杉杉、600722、00700" autocomplete="off">
@@ -243,36 +246,84 @@ function updateListProgress() {
   const el = document.getElementById("listProgress");
   if (el) el.textContent = "正在加载股票列表… 已就绪 " + stockIndex.length.toLocaleString() + " 只（可边等边输入）";
 }
+const INDEX_CACHE_KEY = "stock_index_v1";
+function indexFromLines(lines) {
+  stockIndex.length = 0;
+  for (const line of lines) {
+    const i1 = line.indexOf("|"), i2 = line.indexOf("|", i1 + 1);
+    const key = line.slice(0, i1), secid = line.slice(i1 + 1, i2), name = line.slice(i2 + 1);
+    stockIndex.push({ key: key, secid: secid, name: name, market: key.slice(0, 2), code: key.slice(2) });
+  }
+}
+function saveIndexCache() {
+  try {
+    const lines = stockIndex.map(function (s) { return s.key + "|" + s.secid + "|" + s.name; });
+    localStorage.setItem(INDEX_CACHE_KEY, JSON.stringify({ time: Date.now(), list: lines }));
+  } catch (e) { /* 缓存超限则跳过 */ }
+}
+function readIndexCache(maxAgeMs) {
+  try {
+    const c = JSON.parse(localStorage.getItem(INDEX_CACHE_KEY) || "null");
+    if (c && c.list && c.list.length && (Date.now() - c.time) < maxAgeMs) return c;
+  } catch (e) {}
+  return null;
+}
 async function loadIndex() {
   if (listLoaded) return;
   if (listLoadingPromise) return listLoadingPromise;
   listLoadingPromise = (async () => {
-    const parts = [
-    { fs: FS_A, mk: c => c.charAt(0) === "6" ? "sh" : "sz", sid: (m, c) => (m === "sh" ? "1." : "0.") + c },
-    { fs: "m:116+t:3", mk: () => "hk", sid: (m, c) => "116." + c },
-  ];
-    for (const p of parts) {
-      let first;
-      try { first = await loadListPage(p.fs, 1); } catch (e) { continue; }
-      collectRows(first.rows, p);
+    // 1) 本地缓存优先：24h 内直接用，零请求秒加载
+    const fresh = readIndexCache(24 * 3600 * 1000);
+    if (fresh) {
+      indexFromLines(fresh.list);
+      listLoaded = true;
       updateListProgress();
-      const totalPages = Math.min(Math.ceil(first.total / PAGE_SIZE), 140);
-      const pending = [];
-      for (let pn = 2; pn <= totalPages; pn++) pending.push(pn);
-      let cursor = 0;
-      const workers = Array.from({ length: 4 }, async () => { // 降并发削峰，防触发限流
-        while (cursor < pending.length) {
-          const pn = pending[cursor++];
-          try {
-            const r = await loadListPage(p.fs, pn);
-            collectRows(r.rows, p);
-            updateListProgress();
-          } catch (e) { /* 单页失败跳过 */ }
-          await sleep(120); // 分页间隔，摊薄请求密度
-        }
-      });
-      await Promise.all(workers);
+      return;
     }
+    // 2) 在线拉取
+    const parts = [
+      { fs: FS_A, mk: c => c.charAt(0) === "6" ? "sh" : "sz", sid: (m, c) => (m === "sh" ? "1." : "0.") + c },
+      { fs: "m:116+t:3", mk: () => "hk", sid: (m, c) => "116." + c },
+    ];
+    let loadedAny = false;
+    for (const p of parts) {
+      try {
+        let first;
+        try { first = await loadListPage(p.fs, 1); }
+        catch (e) { await sleep(500); first = await loadListPage(p.fs, 1); } // 首页失败重试一次
+        collectRows(first.rows, p);
+        loadedAny = true;
+        updateListProgress();
+        const totalPages = Math.min(Math.ceil(first.total / PAGE_SIZE), 140);
+        const pending = [];
+        for (let pn = 2; pn <= totalPages; pn++) pending.push(pn);
+        let cursor = 0;
+        const workers = Array.from({ length: 6 }, async () => {
+          while (cursor < pending.length) {
+            const pn = pending[cursor++];
+            try {
+              const r = await loadListPage(p.fs, pn);
+              collectRows(r.rows, p);
+              updateListProgress();
+            } catch (e) { /* 单页失败跳过 */ }
+            await sleep(60); // 分页间隔，摊薄请求密度
+          }
+        });
+        await Promise.all(workers);
+      } catch (e) { /* 该市场失败，继续下一个 */ }
+    }
+    if (!loadedAny) {
+      // 3) 全部失败：用旧缓存兜底（过期也用），保证可用
+      const stale = readIndexCache(Infinity);
+      if (stale) {
+        indexFromLines(stale.list);
+        listLoaded = true;
+        updateListProgress();
+        return;
+      }
+      throw new Error("股票列表加载失败，请检查网络后重试");
+    }
+    saveIndexCache(); // 成功后写缓存，之后 24h 不再请求
     listLoaded = true;
     updateListProgress();
   })();
@@ -682,8 +733,35 @@ function renderWatch() {
   }
 }
 
-/* ================= 报告打开 ================= */
+/* ================= 报告打开 + 浏览路径记录（返回按钮） ================= */
 let meta = null;
+let navStack = [];
+let suppressPush = false; // 返回跳转时不记录路径，防止 A/B 死循环
+function currentContext() {
+  if ($("recPage").style.display !== "none") return { t: "rec" };
+  if ($("watchPage").style.display !== "none") return { t: "watch" };
+  if (currentQuote) {
+    return { t: "stock", key: currentQuote.meta.key, name: currentQuote.meta.name, market: currentQuote.meta.market };
+  }
+  return { t: "home", kw: ($("searchInput").value || "").trim() };
+}
+function updateBackBtn() { $("backBtn").style.display = navStack.length ? "" : "none"; }
+function goBack() {
+  const prev = navStack.pop();
+  updateBackBtn();
+  if (!prev) return;
+  if (prev.t === "watch") { showPage("watch"); }
+  else if (prev.t === "rec") { showPage("rec"); }
+  else if (prev.t === "home") {
+    showPage("report");
+    $("searchInput").value = prev.kw || "";
+    $("searchDrop").style.display = "none";
+    if (prev.kw) $("searchInput").dispatchEvent(new Event("input")); // 恢复搜索词并重新搜索
+  } else if (prev.t === "stock") {
+    suppressPush = true;
+    openStock(prev.key, true);
+  }
+}
 async function openStock(keyOrKw, isKey) {
   let m = null;
   if (isKey) {
@@ -693,6 +771,12 @@ async function openStock(keyOrKw, isKey) {
     if (m) m.name = m.code;
   }
   if (!m) { toast("无法识别的代码"); return; }
+  if (suppressPush) { suppressPush = false; }
+  else {
+    navStack.push(currentContext());
+    if (navStack.length > 20) navStack.shift();
+  }
+  updateBackBtn();
   meta = m;
   showPage("report");
   $("quoteName").textContent = m.name || "加载中…";
@@ -771,7 +855,7 @@ function evalFlows(flows) {
   const sum20 = flows.slice(-20).reduce((a, b) => a + b, 0);
   if (!(sum60 > sum20)) return null;
   if (!(flows[0] <= sum60 / 3)) return null;
-  return { sum60, sum20, day59: flows[0] };
+  return { sum60, sum20, day59: flows[0], dayNow: flows[flows.length - 1] }; // dayNow：最新一个交易日单日主力净流入
 }
 function fmtInflow(v) {
   const n = Math.abs(v);
@@ -858,7 +942,7 @@ async function runRecScan() {
   updateRecProgressText();
   const results = [], failed = [];
   let cursor = 0;
-  const CONC = 6; // 削峰：低并发 + 每只间隔，防触发限流
+  const CONC = 10; // 住宅IP可吃更高并发：10 路 + 短间隔（如触发限流可回调至 6）
   const workers = Array.from({ length: CONC }, async () => {
     while (!recCancel && cursor < total) {
       const s = univ[cursor++];
@@ -870,21 +954,21 @@ async function runRecScan() {
         if (r) results.push({ key: s.key, name: s.name, secid: s.secid, ...r });
       } else failed.push(s);
       if (recProgress.scanned % 20 === 0) { recCtx.bar.style.width = (recProgress.scanned / total * 100).toFixed(1) + "%"; updateRecProgressText(); }
-      await sleep(40);
+      await sleep(15);
     }
   });
   await Promise.all(workers);
   if (!recCancel && failed.length > 0) {
     recCtx.text.innerHTML += "<br>补扫 " + failed.length + " 只失败标的…";
     let fcur = 0;
-    const retryWorkers = Array.from({ length: 4 }, async () => {
+    const retryWorkers = Array.from({ length: 6 }, async () => {
       while (!recCancel && fcur < failed.length) {
         const s = failed[fcur++];
         const flows = await fetchFlows(s.secid);
         recProgress.scanned++;
         if (flows) { const r = evalFlows(flows); if (r) results.push({ key: s.key, name: s.name, secid: s.secid, ...r }); }
         if (recProgress.scanned % 20 === 0) { recCtx.bar.style.width = (recProgress.scanned / total * 100).toFixed(1) + "%"; updateRecProgressText(); }
-        await sleep(60);
+        await sleep(20);
       }
     });
     await Promise.all(retryWorkers);
@@ -908,7 +992,7 @@ async function runRecScan() {
   $("recProgress").style.display = "none";
   $("recStart").style.display = "";
   $("recCancelBtn").style.display = "none";
-  $("recCacheInfo").textContent = "结果来自 " + new Date().toLocaleTimeString() + " 扫描（30 分钟内可再次查看）";
+  $("recCacheInfo").textContent = "实时数据 · 扫描于 " + new Date().toLocaleTimeString();
   renderRec(top);
   recScanning = false;
   toast(`扫描完成：命中 ${recTotalMatched} 只`);
@@ -937,6 +1021,7 @@ function renderRecList() {
       <span class="rec-cd mono">${esc(x.key.toUpperCase())}</span>
       <span class="rec-stats mono">
         <b class="${cls(x.sum60)}">60日 ${fmtInflow(x.sum60)}</b><br>
+        <span class="lbl">单日</span><span class="${cls(x.dayNow)}">${x.dayNow === undefined || x.dayNow === null ? "--" : fmtInflow(x.dayNow)}</span>
         <span class="lbl">20日</span><span class="${cls(x.sum20)}">${fmtInflow(x.sum20)}</span>
         <span class="lbl">59日</span><span class="${cls(x.day59)}">${fmtInflow(x.day59)}</span>
         <span class="lbl">现价</span><b>${x.price !== null && x.price !== undefined ? Number(x.price).toFixed(2) : "--"}</b>
@@ -944,16 +1029,22 @@ function renderRecList() {
     </div>`).join("");
   $("recList").querySelectorAll(".rec-row").forEach(r => { r.onclick = () => openStock(r.dataset.key, true); });
 }
+// 打开页面直接展示上次结果（标注数据时间），点「开始扫描」按钮才拉最新全市场数据
 function renderRecCache() {
   try {
     const c = JSON.parse(localStorage.getItem(REC_CACHE_KEY) || "null");
-    if (c && c.list && c.list.length && Date.now() - c.time < 30 * 60 * 1000) {
+    if (c && c.list && c.list.length) {
+      recData = c.list;
       recTotalMatched = c.matched || c.list.length;
-      renderRec(c.list);
-      $("recCacheInfo").textContent = "结果来自 " + new Date(c.time).toLocaleTimeString() + " 缓存（30 分钟内有效）";
-      return;
+      $("recResult").style.display = "";
+      const agoMin = Math.max(0, Math.round((Date.now() - c.time) / 60000));
+      $("recCacheInfo").textContent = "数据时间 " + new Date(c.time).toLocaleTimeString() + "（" + agoMin + " 分钟前）· 点「开始扫描」获取最新";
+      $("recStart").textContent = "重新扫描全市场（约 2~5 分钟）";
+      renderRecTiers();
+      renderRecList(); // 保持当前档位
+    } else {
+      $("recStart").textContent = "开始扫描全市场（约 2~5 分钟）";
     }
-    if (c && c.list) $("recCacheInfo").textContent = "上次结果已过期（30 分钟），可重新扫描";
   } catch (e) {}
 }
 
