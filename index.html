@@ -841,7 +841,7 @@ function fflowUrl(secid) {
 async function fetchFlows(secid) {
   for (let a = 0; a < 2; a++) {
     try {
-      const j = await jsonp(fflowUrl(secid), 5000);
+      const j = await jsonp(fflowUrl(secid), 3000); // 3s 超时：被限流时快速失败快速重试
       const arr = j && j.data && j.data.klines;
       if (!Array.isArray(arr) || arr.length < 60) return null;
       const flows = arr.slice(0, 60).map(r => parseFloat(String(r).split(",")[1])).filter(Number.isFinite);
@@ -942,19 +942,31 @@ async function runRecScan() {
   updateRecProgressText();
   const results = [], failed = [];
   let cursor = 0;
-  const CONC = 10; // 住宅IP可吃更高并发：10 路 + 短间隔（如触发限流可回调至 6）
+  // 自适应调速（类 TCP 拥塞控制）：失败率高→自动放慢，顺利→自动加快，贴住限流阈值
+  let sleepBase = 10, recentN = 0, recentFail = 0;
+  const CONC = 12;
   const workers = Array.from({ length: CONC }, async () => {
     while (!recCancel && cursor < total) {
       const s = univ[cursor++];
       const flows = await fetchFlows(s.secid);
       recProgress.scanned++;
-      if (recCancel) break;
-      if (flows) {
-        const r = evalFlows(flows);
-        if (r) results.push({ key: s.key, name: s.name, secid: s.secid, ...r });
-      } else failed.push(s);
+      recentN++;
+      if (!flows) recentFail++;
+      if (!recCancel) {
+        if (flows) {
+          const r = evalFlows(flows);
+          if (r) results.push({ key: s.key, name: s.name, secid: s.secid, ...r });
+        } else failed.push(s);
+      }
       if (recProgress.scanned % 20 === 0) { recCtx.bar.style.width = (recProgress.scanned / total * 100).toFixed(1) + "%"; updateRecProgressText(); }
-      await sleep(15);
+      if (recentN >= 60) { // 每 60 次请求调整一次节奏
+        const rate = recentFail / recentN;
+        if (rate > 0.15) sleepBase = Math.min(90, sleepBase + 30);
+        else if (rate < 0.02) sleepBase = Math.max(0, sleepBase - 5);
+        recentN = 0; recentFail = 0;
+        updateRecProgressText();
+      }
+      await sleep(sleepBase);
     }
   });
   await Promise.all(workers);
@@ -968,7 +980,7 @@ async function runRecScan() {
         recProgress.scanned++;
         if (flows) { const r = evalFlows(flows); if (r) results.push({ key: s.key, name: s.name, secid: s.secid, ...r }); }
         if (recProgress.scanned % 20 === 0) { recCtx.bar.style.width = (recProgress.scanned / total * 100).toFixed(1) + "%"; updateRecProgressText(); }
-        await sleep(20);
+        await sleep(30);
       }
     });
     await Promise.all(retryWorkers);
